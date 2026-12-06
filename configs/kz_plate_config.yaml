@@ -1,0 +1,18 @@
+# Номер РК для дообучения cct-xs-v2. Всё, кроме plate_regions, — как у cct_xs_v2_global_plate_config.yaml
+# из релиза arg-plates: тот же алфавит и те же 10 позиций, поэтому выходной слой берётся из базовых
+# весов целиком, а матрица «позиции × алфавит», которую читает lpr/src/lpr/rule.py, не меняет вид.
+#
+# plate_regions убран намеренно. У v2 есть вторая голова — страна номера, 66 стран, Казахстана среди
+# них нет, а сервис её не читает (rule.char_probs берёт только выход plate). Без plate_regions и без
+# столбца plate_region в CSV голова не строится, и учится только чтение номера. Веса базовой модели
+# грузятся с skip_mismatch=True (cli/train.py), так что ветка страны просто пропускается.
+
+max_plate_slots: 10
+alphabet: '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_'
+pad_char: '_'
+img_height: 64
+img_width: 128
+# Как режет сервис: рамка детектора сжимается до входа без сохранения пропорций.
+keep_aspect_ratio: false
+interpolation: linear
+image_color_mode: rgb
