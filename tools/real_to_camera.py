@@ -77,6 +77,8 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--workers", type=int, default=os.cpu_count())
     ap.add_argument("--sheet", type=int, default=48)
+    ap.add_argument("--val-only", type=int, default=0, metavar="N",
+                    help="только проверка, по N рамок на номер со столбцом pass — проезды для impostor_test.py")
     a = ap.parse_args()
 
     train = load(os.path.join(a.root, "train"))
@@ -84,6 +86,18 @@ def main():
     val = [x for s in ("val", "test") for x in load(os.path.join(a.root, s)) if x[1] not in seen]
     print(f"номеров РК: обучение {len(train)}, проверка {len(val)} (без номеров из обучения)")
     os.makedirs(os.path.join(a.out, "images"), exist_ok=True)
+
+    if a.val_only:
+        # Сид другой, чем у основного прогона: рамки не повторяют real_kz/val.
+        jobs = [(len(train) + k, x, c, a.seed + 1000, a.out) for k, x in enumerate(val) for c in range(a.val_only)]
+        with Pool(a.workers) as pool:
+            rows = pool.map(make, jobs, chunksize=32)
+        with open(os.path.join(a.out, "val.csv"), "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["image_path", "plate_text", "pass"])
+            w.writerows((n, t, f"p{j[0]}") for j, r in zip(jobs, rows) if r for n, t in [r])
+        print(f"{a.out}: проездов {len(val)} по {a.val_only} рамки")
+        return
 
     jobs = [(k, x, c, a.seed, a.out) for k, x in enumerate(train) for c in range(a.copies)]
     jobs += [(len(train) + k, x, 0, a.seed, a.out) for k, x in enumerate(val)]
