@@ -36,24 +36,27 @@
   на синтетике должна сразу давать точность заметно выше случайной. Если нет — база не загрузилась.
 - Экспорт: `fast-plate-ocr export --model … --plate-config-file … --format onnx --save-dir …`.
   По умолчанию `uint8` и `channels_last` — именно этот вариант читает сервис; эти опции не трогать.
+  ⚠️ На Windows штатно не работает — см. «Прогон», экспорт через `tools/export_onnx.py`.
 - Распознаватель 1.1.0 терпит модель без головы страны: берёт выход `plate`, а при его отсутствии — первый.
 - Зависимости обучения — extra `train`: keras 3.10+, albumentations, tensorflow, tf2onnx, onnxslim и др.
 
 ## Окружение на 3060 Ti
 
+Собрано 06.12. Python в PATH на этой машине нет — ставится через `uv` (лежит в `~/.local/bin`):
+
 ```bash
-python -m venv .venv            # Python 3.12, как у сервиса
-.venv\Scripts\activate
-pip install "fast-plate-ocr[train,onnx]==1.1.0"
-pip install torch --index-url https://download.pytorch.org/whl/cu124   # CUDA-сборка torch
-set KERAS_BACKEND=torch         # на Windows GPU нативно работает только torch (README)
-python -c "import torch; print(torch.cuda.is_available())"
+uv venv --python 3.12 .venv     # Python 3.12, как у сервиса
+uv pip install --python .venv/Scripts/python.exe "fast-plate-ocr[train,onnx]==1.1.0"
+uv pip install --python .venv/Scripts/python.exe torch --index-url https://download.pytorch.org/whl/cu124
+set KERAS_BACKEND=torch         # cmd; в bash — export. На Windows GPU нативно работает только torch (README)
+.venv\Scripts\python -c "import torch; print(torch.cuda.is_available())"
 ```
 
-После первой рабочей установки — `pip freeze > requirements-train.txt` и закоммитить: README требует
-версии бэкенда в отчёте.
+Версии — в `requirements-train.txt` (fast-plate-ocr 1.1.0, keras 3.16.0, torch 2.6.0+cu124,
+tensorflow 2.22.0 для экспорта, onnxruntime 1.32.0 — как в сервисе). Драйвер NVIDIA 621.01.
 
-Веса базы — в `weights/` (в git не идут), из релиза
+Веса базы — в `weights/` (в git не идут; скачаны 06.12 вместе с `*_model_config.yaml` и
+`*_plate_config.yaml`), из релиза
 [arg-plates](https://github.com/ankandrew/fast-plate-ocr/releases/tag/arg-plates): `cct_xs_v2_global.keras`.
 Конфиг архитектуры уже лежит в `configs/cct_xs_v2_model_config.yaml` (копия
 `cct_xs_v2_global_model_config.yaml` оттуда же, без правок).
@@ -61,17 +64,39 @@ python -c "import torch; print(torch.cuda.is_available())"
 ## Прогон
 
 ```bash
+python tools/check_weights.py   # веса базы встают? (перед первым прогоном и после смены базы/конфига)
+
 fast-plate-ocr train \
   --model-config-file configs/cct_xs_v2_model_config.yaml \
   --plate-config-file configs/kz_plate_config.yaml \
   --annotations synth/train.csv --val-annotations synth/val.csv \
   --weights-path weights/cct_xs_v2_global.keras \
-  --lr 3e-4 --epochs 40 --batch-size 128 --workers 8 --use-multiprocessing \
+  --lr 3e-4 --epochs 40 --batch-size 128 --workers 8 \
   --output-dir runs/run1 --seed 1
 
-fast-plate-ocr export --model runs/run1/<лучший>.keras --plate-config-file configs/kz_plate_config.yaml \
-  --format onnx --save-dir runs/run1
+python tools/export_onnx.py --model runs/run1/<дата>/best.keras \
+  --plate-config-file configs/kz_plate_config.yaml --format onnx --save-dir runs/run1/<дата>
 ```
+
+`train` кладёт результат в подкаталог с датой: `runs/run1/<дата>/best.keras`, рядом `plate_config.yaml`,
+`training_log.csv`, `train_augmentation.yaml`. Метрика лучшей эпохи в логе называется `val_acc`.
+
+Проверено 06.12 на 3060 Ti (5 тыс. синтетики, 2 эпохи):
+
+- **Веса встают целиком.** `tools/check_weights.py` сверяет по содержимому (имена слоёв у Keras со
+  сквозной нумерацией, по ним сравнивать нельзя): 137 из 137 переменных модели РК совпали с базой, не
+  вошли только 22 переменные головы страны. До обучения на синтетике 26% номеров целиком (символ 78%),
+  со случайными весами — 0%. После 2 эпох — 44%.
+- **`--use-multiprocessing` на Windows не включать.** С ним 3 с на шаг (процессы-воркеры через spawn),
+  без него — 0,22 с, в 13 раз быстрее, метрики те же. Батч готовится за 0,09 с, шаг на GPU — 0,09 с.
+  Оценка: 100 тыс. вырезок — около 3 мин на эпоху, 40 эпох — около 2 ч.
+- **Экспорт — через `tools/export_onnx.py`.** Штатный `fast-plate-ocr export` на Windows падает: с
+  бэкендом torch — torch.onnx не берёт свёртку («kernel of unknown shape»), с tensorflow — PermissionError
+  на временном файле. Обёртка берёт tensorflow и чинит временный файл, опции те же, пакет не правится;
+  экспорт сам сверяет выход `plate` ONNX с Keras.
+- **ONNX грузится в 1.1.0:** `LicensePlateRecognizer(onnx_model_path=…, plate_config_path=…)` с
+  onnxruntime 1.32.0; вход `uint8` 64×128×3 (NHWC), выход `plate` 10×37, 3 МБ, около 1,3 мс на вырезку
+  на этом CPU; точность на синтетике та же, что в логе обучения.
 
 Шаг обучения ниже, чем с нуля (по умолчанию 1e-3): дообучение, база не должна забыться за пару эпох.
 Числа `--lr`/`--epochs` — стартовые, подбираются по прогонам.
@@ -83,13 +108,18 @@ fast-plate-ocr export --model runs/run1/<лучший>.keras --plate-config-file
 
 Проверка — `tools/eval_ocr.py` **в окружении сервиса** (образ `fida-piles-lpr-test` или venv с
 `lpr/requirements.txt`), а не в окружении обучения: вероятности зависят от версий onnxruntime/numpy/OpenCV.
-Заодно это проверка, что `best.onnx` грузится в 1.1.0. Вызов — в README.
+Заодно это проверка, что `best.onnx` грузится в 1.1.0. Вызов — в README. Скрипту нужен `lpr/src` из
+fida-piles (`rule.py`, `recognize.py`): на машине с 3060 Ti репозитория и образа сервиса пока нет — их
+перенести (или собрать образ здесь, Docker Desktop стоит) до этапа 4.
 
 ## Синтетика — `tools/gen_synth.py`
 
 ```bash
-python tools/gen_synth.py --out synth --n 100000 --sheet 48
+python tools/gen_synth.py --out synth --n 100000 --sheet 48 --workers 10
 ```
+
+На Windows в консоли без UTF-8 вывод скрипта — кракозябры; `set PYTHONIOENCODING=utf-8`. На 3060 Ti
+найдены шрифты Bahnschrift, Arial Narrow Bold, Arial Bold.
 
 Зависимости — numpy, opencv, pillow (есть в окружении обучения). Около 25 мс на вырезку на ядро:
 100 тыс. — около 15 минут на маке, на машине с большим числом ядер быстрее. Шрифты берутся из системы
@@ -119,7 +149,8 @@ python tools/gen_synth.py --out synth --n 100000 --sheet 48
 
 ## Данные
 
-- `data/` переносится флешкой или по локальной сети, в git не идёт.
+- `data/` переносится флешкой или по локальной сети, в git не идёт. На 3060 Ti образцы 17.11 сейчас
+  лежат вне репозитория: `C:\Users\user\Desktop\vseshi\data\samples-2026-11-17`.
 - Внешние фото (Mendeley) резать **тем же детектором** `yolo-v9-t-640-license-plate-end2end`, что и
   сервис, — тогда геометрия вырезки совпадает с рабочей.
 - Обучение/проверку делить **по машинам**, не по кадрам.
@@ -131,8 +162,9 @@ python tools/gen_synth.py --out synth --n 100000 --sheet 48
 
 1. [x] Разбор задачи, выбор базы, конфиги, этот файл.
 2. [x] Генератор синтетики (`tools/gen_synth.py`), лист и проверка реализма.
-3. [ ] Окружение на 3060 Ti, проверка загрузки весов и экспорта в 1.1.0.
-4. [ ] Этап 1: синтетика + Mendeley, 5–10 прогонов, `eval_ocr.py` на `data/samples-2026-11-17`.
+3. [x] Окружение на 3060 Ti, проверка загрузки весов и экспорта в 1.1.0 (06.12; `eval_ocr.py` в
+   окружении сервиса — ещё нет, нужен fida-piles на этой машине).
+4. [ ] Этап 1: синтетика 100 тыс. + Mendeley, 5–10 прогонов, `eval_ocr.py` на `data/samples-2026-11-17`.
 5. [ ] Через 1–2 недели: настоящие вырезки с сервера, дообучение на смеси (синтетики 80–90%), сдача.
 
 Оценка по времени: один прогон — 30 мин – 2 ч на 3060 Ti, генерация 100 тыс. вырезок — минуты на CPU.
