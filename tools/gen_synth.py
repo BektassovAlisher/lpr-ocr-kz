@@ -40,14 +40,31 @@ PX_MM = 1.25
 # Шрифт номера РК в системе не лежит, поэтому берутся близкие узкие гротески, что есть на маке и
 # на Windows. Разные шрифты на разных номерах — тоже аугментация: модель не должна держаться за
 # один рисунок букв. Свой шрифт — через --font.
+#
+# Вес — во сколько раз чаще шрифт выпадает. Близкие к номеру (DIN, узкий Arial) — 2. Остальные (вес 1)
+# добавлены 06.12 после run1: на камере модель путала J→U/S и D→O, а на синтетике J не путала вовсе —
+# рисунок J и D в двух-трёх шрифтах не тот, что на номере. Разнообразие рисунков учит форме буквы.
 FONT_CANDIDATES = [
-    "/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf",
-    "/System/Library/Fonts/Supplemental/DIN Alternate Bold.ttf",
-    "/System/Library/Fonts/Supplemental/Arial Narrow Bold.ttf",
-    "C:/Windows/Fonts/bahnschrift.ttf",  # DIN 1451, есть в Windows 10+
-    "C:/Windows/Fonts/ARIALNB.TTF",
-    "C:/Windows/Fonts/arialbd.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf",
+    ("/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf", 2),
+    ("/System/Library/Fonts/Supplemental/DIN Alternate Bold.ttf", 2),
+    ("/System/Library/Fonts/Supplemental/Arial Narrow Bold.ttf", 2),
+    ("C:/Windows/Fonts/bahnschrift.ttf", 2),  # DIN 1451, есть в Windows 10+
+    ("C:/Windows/Fonts/ARIALNB.TTF", 2),
+    ("C:/Windows/Fonts/arialbd.ttf", 2),
+    ("/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf", 2),
+    ("C:/Windows/Fonts/ARIALN.TTF", 1),
+    ("C:/Windows/Fonts/GOTHICB.TTF", 1),  # Century Gothic
+    ("C:/Windows/Fonts/framd.ttf", 1),  # Franklin Gothic Medium
+    ("C:/Windows/Fonts/segoeuib.ttf", 1),
+    ("C:/Windows/Fonts/tahomabd.ttf", 1),
+    ("C:/Windows/Fonts/calibrib.ttf", 1),
+    ("C:/Windows/Fonts/verdanab.ttf", 1),
+    ("C:/Windows/Fonts/trebucbd.ttf", 1),
+    ("C:/Windows/Fonts/impact.ttf", 1),
+    ("/System/Library/Fonts/Supplemental/Tahoma Bold.ttf", 1),
+    ("/System/Library/Fonts/Supplemental/Verdana Bold.ttf", 1),
+    ("/System/Library/Fonts/Supplemental/Trebuchet MS Bold.ttf", 1),
+    ("/System/Library/Fonts/Supplemental/Impact.ttf", 1),
 ]
 
 _fonts: list[str] = []
@@ -300,10 +317,12 @@ def main():
     ap.add_argument("--sheet", type=int, default=0, help="лист из N первых вырезок для проверки глазами")
     a = ap.parse_args()
 
-    fonts = [f for f in (a.font or FONT_CANDIDATES) if os.path.exists(f)]
+    weighted = [(f, 1) for f in a.font] if a.font else FONT_CANDIDATES
+    weighted = [(f, w) for f, w in weighted if os.path.exists(f)]
+    fonts = [f for f, w in weighted for _ in range(w)]  # повтор в списке = вес для rng.choice
     if not fonts:
         sys.exit("Нет ни одного шрифта: укажите --font путь.ttf")
-    print("шрифты:", *fonts, sep="\n  ")
+    print("шрифты (вес):", *(f"{f} ({w})" for f, w in weighted), sep="\n  ")
     os.makedirs(os.path.join(a.out, "images"), exist_ok=True)
 
     jobs = [(i, a.seed, a.out) for i in range(a.n)]
