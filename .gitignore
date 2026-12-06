@@ -21,4 +21,5 @@ tensorboard_logs/
 .venv*/
 __pycache__/
 .DS_Store
-mix/
+mix*/
+real_kz*/
