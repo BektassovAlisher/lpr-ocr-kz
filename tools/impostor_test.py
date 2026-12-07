@@ -47,6 +47,8 @@ def main():
     ap.add_argument("--model", action="append", required=True)
     ap.add_argument("--fleet-size", type=int, default=35)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--pos", type=float, default=None,
+                    help="порог проверки по позициям — передаётся в verdict(pos=…) из rule.py (fida-piles, ветка с POS)")
     ap.add_argument("--gaps", default="-15,-10,-8,-6,-5,-4,-3,-2",
                     help="какие пороги GAP перебрать (средний разрыв на рамку)")
     a = ap.parse_args()
@@ -86,7 +88,9 @@ def main():
 
             def decide(fleet):
                 scores = {p: score_string(logp, al, pad, p) for p in fleet}
-                return verdict(scores, fll, fleet, n)[0]
+                if a.pos is None:
+                    return verdict(scores, fll, fleet, n)[0]
+                return verdict(scores, fll, fleet, n, logp, al, pad, a.pos)[0]
 
             rand = rng.sample(others, a.fleet_size - 1)
             # Худший однозаменный двойник: самый вероятный для модели номер на расстоянии 1 от P.

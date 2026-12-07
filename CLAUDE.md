@@ -269,6 +269,14 @@ run4 (06.12, 21:15–22:36): от run3, `mix4/` = mix (190 тыс.) + real_kz (2
 (README, «Приёмка»); здесь — только данные для решения. Окончательно — на отложенных проездах с
 `fleet.txt`.
 
+**Прототип в fida-piles** (07.12, ветка `features/alisher`, коммит `6cb6f42`, не запушен):
+`rule.weakest_position()`, `verdict(…, pos=…)` и порог `rule.POS = None` (выключен — решения сервиса не
+меняются), `passes.decide_pass` передаёт его в `verdict`; тесты на соседний номер в `test_passes.py`.
+`impostor_test.py --pos -1` гоняет уже настоящий новый `verdict` — цифры совпали с таблицей выше: run5
+своих принято 99,2%, случайных чужих 0, почти свой 1 символ — 1 из 731, 2 символа — 0, худший двойник —
+29 (4,0%); при `--pos -2` — 99,5% и 55 (7,5%). cct-s-v1 при POS −1 — своих 69%: со старой моделью не
+включать. Включение — вместе с run5 и `offline.py --gt` (их правило).
+
 ```bash
 .venv-lpr/Scripts/python tools/impostor_test.py real_kz_pass/val.csv \
   --lpr-src C:/Users/user/Desktop/fida-piles/lpr/src --model cct-s-v1-global-model \
