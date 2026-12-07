@@ -269,7 +269,14 @@ run4 (06.12, 21:15–22:36): от run3, `mix4/` = mix (190 тыс.) + real_kz (2
 (README, «Приёмка»); здесь — только данные для решения. Окончательно — на отложенных проездах с
 `fleet.txt`.
 
-**Прототип в fida-piles** (07.12, ветка `features/alisher`, коммит `6cb6f42`, не запушен):
+**run5 подключена в сервис** (07.12, fida-piles `features/alisher`, коммит `5765c5a`, запушен, в main не
+влит): модель лежит в `lpr/models/kz-run5/` (onnx + конфиг + README с цифрами), по умолчанию
+`recognize.OCR = "kz-run5"` с `POS −1`; откат — `LPR_OCR_MODEL=cct-s-v1-global-model`. Образ
+`--target test` собран, 184 теста прошли. **Не сделано:** `offline.py --gt` на размеченных проездах с
+`fleet.txt` (`--ocr cct-s-v1-global-model` и без) — это делает владелец до выкладки. Новую модель класть
+так же: каталог в `lpr/models/` и строка в `recognize.OCR_MODELS` со своим `POS`.
+
+**Прототип в fida-piles** (07.12, ветка `features/alisher`, коммит `6cb6f42`):
 `rule.weakest_position()`, `verdict(…, pos=…)` и порог `rule.POS = None` (выключен — решения сервиса не
 меняются), `passes.decide_pass` передаёт его в `verdict`; тесты на соседний номер в `test_passes.py`.
 `impostor_test.py --pos -1` гоняет уже настоящий новый `verdict` — цифры совпали с таблицей выше: run5
