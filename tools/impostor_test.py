@@ -73,6 +73,7 @@ def main():
         res = defaultdict(lambda: [0, 0, 0])  # случай → [проездов, принят верно/«не принят», ЧУЖОЙ]
         shown = []
         own_gap, twin_gap = [], []  # средний разрыв на рамку: свой номер / худший однозаменный двойник
+        own_pos, twin_pos = [], []  # то же, но в худшей позиции номера (проверка «по позициям»)
         for pas, items in sorted(passes.items()):
             P = items[0][0]
             logp = fll = 0
@@ -94,6 +95,15 @@ def main():
                         key=lambda s: score_string(logp, al, pad, s))
             own_gap.append((score_string(logp, al, pad, P) - fll) / n)
             twin_gap.append((score_string(logp, al, pad, worst) - fll) / n)
+
+            def worst_pos(s):
+                # Худшая позиция: средний на рамку лог-разрыв символа s[i] с самым вероятным в этой позиции.
+                idx = {c: j for j, c in enumerate(al)}
+                t = (s + pad * len(al))[:logp.shape[0]]
+                return min((logp[i, idx[c]] - logp[i].max()) / n for i, c in enumerate(t))
+
+            own_pos.append(worst_pos(P))
+            twin_pos.append(worst_pos(worst))
             cases = {
                 "свой": (rand + [P], P),
                 "чужой случайный": (rng.sample(others, a.fleet_size), None),
@@ -122,6 +132,11 @@ def main():
         print("   если бы GAP был другим (MARGIN прежний; двойник — когда своего номера в справочнике нет):")
         for g in (float(x) for x in a.gaps.split(",")):
             print(f"     GAP {g:6.1f}: свой отсечён {np.mean(og < g):6.1%}, худший двойник принят {np.mean(tg >= g):6.1%}")
+        op, tp = np.array(own_pos), np.array(twin_pos)
+        print(f"   по позициям (худшая позиция, на рамку), перцентили 1/10/50/90/99: свой {q(op)}; двойник {q(tp)}")
+        print("   если бы отказывали, когда в любой позиции символ справочника хуже прочитанного на POS и больше:")
+        for g in (-8, -6, -5, -4, -3, -2, -1):
+            print(f"     POS {g:4d}: свой отсечён {np.mean(op < g):6.1%}, худший двойник принят {np.mean(tp >= g):6.1%}")
 
 
 if __name__ == "__main__":
