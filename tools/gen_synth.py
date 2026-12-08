@@ -243,9 +243,13 @@ def detector_crop(rng, frame, corners):
     return frame[Y0:Y1, X0:X1], w
 
 
+# Ширина номера до сжатия во вход модели; real_to_camera.py --width меняет её для проверки узких рамок.
+WIDTH = (50, 110)
+
+
 def degrade(rng, nrng, crop, plate_w):
     # Ширина номера 50–110 px до сжатия во вход модели — диапазон рамок, что идут в решение сервиса.
-    k = rng.uniform(50, 110) / plate_w
+    k = rng.uniform(*WIDTH) / plate_w
     img = cv2.resize(crop, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
     gray = img.mean(2, keepdims=True)
     q = rng.uniform(0.4, 1.0)

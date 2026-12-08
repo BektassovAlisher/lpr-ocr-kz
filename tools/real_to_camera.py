@@ -25,6 +25,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_synth  # noqa: E402
 from gen_synth import PLATE_H, PLATE_W, degrade, detector_crop, mm, scene, sheet  # noqa: E402
 
 FORMAT = re.compile(r"^\d{3}[A-Z]{2,3}\d{2}$")
@@ -47,6 +48,10 @@ def load(split_dir):
             img = cands[0]
         out.append((img, text))
     return out
+
+
+def set_width(width):
+    gen_synth.WIDTH = tuple(width)  # в каждом процессе пула: модуль у них свой
 
 
 def make(args):
@@ -79,6 +84,8 @@ def main():
     ap.add_argument("--sheet", type=int, default=48)
     ap.add_argument("--val-only", type=int, default=0, metavar="N",
                     help="только проверка, по N рамок на номер со столбцом pass — проезды для impostor_test.py")
+    ap.add_argument("--width", type=float, nargs=2, default=gen_synth.WIDTH, metavar=("MIN", "MAX"),
+                    help="ширина номера, px (по умолчанию 50 110 — как в обучении); узкие — проверить порог MIN_W")
     a = ap.parse_args()
 
     train = load(os.path.join(a.root, "train"))
@@ -90,7 +97,7 @@ def main():
     if a.val_only:
         # Сид другой, чем у основного прогона: рамки не повторяют real_kz/val.
         jobs = [(len(train) + k, x, c, a.seed + 1000, a.out) for k, x in enumerate(val) for c in range(a.val_only)]
-        with Pool(a.workers) as pool:
+        with Pool(a.workers, initializer=set_width, initargs=(a.width,)) as pool:
             rows = pool.map(make, jobs, chunksize=32)
         with open(os.path.join(a.out, "val.csv"), "w", newline="") as f:
             w = csv.writer(f)
@@ -101,7 +108,7 @@ def main():
 
     jobs = [(k, x, c, a.seed, a.out) for k, x in enumerate(train) for c in range(a.copies)]
     jobs += [(len(train) + k, x, 0, a.seed, a.out) for k, x in enumerate(val)]
-    with Pool(a.workers) as pool:
+    with Pool(a.workers, initializer=set_width, initargs=(a.width,)) as pool:
         rows = pool.map(make, jobs, chunksize=32)
     n_tr = len(train) * a.copies
     parts = {"train": [r for r in rows[:n_tr] if r], "val": [r for r in rows[n_tr:] if r]}
