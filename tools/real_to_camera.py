@@ -7,7 +7,7 @@
 
     python tools/real_to_camera.py ext/nomeroff/autoriaNumberplateOcrKz-2022-11-29 --out real_kz --copies 4
 
-Берутся только форматы РК `000AAA00` и `000AA00` (README). Номера, что есть в train Nomeroff, из val
+Берутся только форматы РК `000AAA00` и `000AA00` (TASK.md). Номера, что есть в train Nomeroff, из val
 выкидываются: делим по номерам, а не по картинкам. На выходе real_kz/images, train.csv, val.csv, sheet.jpg.
 """
 
