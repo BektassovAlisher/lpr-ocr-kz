@@ -1,50 +1,71 @@
-# Распознавание номеров: OCR под казахстанские номера
+# lpr-ocr-kz: license-plate OCR for Kazakhstan
 
-Дообучение OCR-модели [fast-plate-ocr](https://github.com/ankandrew/fast-plate-ocr) на номерах Республики Казахстан для сервиса распознавания fida-piles (камера 23 на въезде завода). Нынешняя модель `cct-s-v1` не училась на номерах РК и путала B→8, J→3, J→0, D→0: на рамках от 64 px номер целиком верен лишь в 2 случаях из 10.
+English · [Русский](README.ru.md)
 
-Итоговая модель — **run5**: база `cct-xs-v2`, 5 прогонов дообучения на синтетике и настоящих номерах РК. ONNX 3 МБ, грузится в fast-plate-ocr 1.1.0 + onnxruntime 1.32.0 на CPU. Подключена в fida-piles (ветка `features/alisher`, `lpr/models/kz-run5/`). Постановка задачи и приёмка — в `TASK.md`, команды и подробности по каждому прогону — в `CLAUDE.md`.
+Fine-tuning of [fast-plate-ocr](https://github.com/ankandrew/fast-plate-ocr) on Kazakhstan plates for a gate camera at a pile plant. The stock model `cct-s-v1` was not trained for these plates and confused B→8, J→3, J→0 and D→0: on the labelled camera crops at least 64 px wide it read 2 plates out of 10 correctly.
 
-## Результаты
+The result is **run5**, based on `cct-xs-v2`: a 3 MB ONNX model that runs on CPU with fast-plate-ocr 1.1.0 and onnxruntime 1.32.0.
 
-| | cct-s-v1 (в работе) | cct-xs-v2 (база) | **run5** | порог приёмки |
-|---|---|---|---|---|
-| номер целиком верно, камера, рамки от 64 px | 2 из 10 | 2 из 10 | **9 из 10** | ≥ 90% |
-| ошибок на символ, камера, рамки от 50 px | 19,8% | 18,8% | **2,1%** | — |
-| разрыв верного номера: медиана / 10-й перцентиль | −5,5 / −16,1 | −3,7 / −7,9 | **0,0 / −0,1** | ≥ −2 / ≥ −8 |
-| номер целиком верно, 731 настоящий номер РК (real_kz, от 64 px) | — | 47,2% | **92,2%** | — |
-| время на вырезку, CPU | 43 мс | — | **3 мс** | не больше s-v1 |
+![Synthetic training crops](docs/img/synth_samples.jpg)
 
-Ошибки B→8, J→3, J→0 ушли; на камере осталось D→O на одном номере. Числа на камере — 10 рамок двух проездов 17.11, поэтому предварительные.
+*Synthetic training crops from `tools/gen_synth.py`. The plate numbers are random.*
 
-## Сравнение прогонов
+## Results
 
-| прогон | что изменили | камера от 64 px | ошибок на символ | real_kz |
-|---|---|---|---|---|
-| база xs-v2 | без дообучения | 2/10 | 18,8% | 47,2% |
-| run1 | синтетика 100 тыс., 3 шрифта | 7/10 | 6,2% | — |
-| run2 | 12 шрифтов | 8/10 | 4,2% | — |
-| run3 | смесь двух синтетик, lr 1e-4 | 8/10 | 3,1% | 77,1% |
-| run4 | + настоящие номера РК (Nomeroff, 14% смеси) | 9/10 | 2,1% | 90,3% |
-| run5 | без сглаживания меток | 9/10 | 2,1% | 92,2% |
-
-Больше всего дал настоящий шрифт РК (run4): 77% → 90% на real_kz — больше, чем все правки синтетики вместе.
-
-## Чужой номер
-
-Проверка на 731 проезде настоящих номеров РК, решение — настоящий `verdict()` из `rule.py`:
-
-| run5 | свои приняты | номер с 1 заменой символа принят | худший двойник принят |
+| | cct-s-v1 (previous) | cct-xs-v2 (base) | **run5** |
 |---|---|---|---|
-| нынешнее правило (GAP −15) | 100% | 720 из 731 | 100% |
-| проверка по позициям, POS −1 | 99,2% | 1 из 731 | 4,0% |
+| whole plate correct, camera crops ≥ 64 px | 2 of 10 | 2 of 10 | **9 of 10** |
+| character error rate, camera crops ≥ 50 px | 19.8% | 18.8% | **2.1%** |
+| whole plate correct, 731 public plates through a simulated camera, ≥ 64 px | not measured | 47.2% | **92.2%** |
+| time per crop, CPU | 43 ms | not measured | **3 ms** |
 
-При нынешнем правиле номер, отличающийся от своего одним символом, принимается почти всегда (у cct-s-v1 эта дыра тоже есть). Причина — разрыв усредняется по рамкам, и одна неверная буква стоит всего ~−7 на рамку. Поэтому добавлена проверка **по позициям** (`rule.POS`), в fida-piles это прототип; включать только вместе с run5 — со старой моделью она отсекает 31% своих.
+### How far to trust these numbers
 
-## Узкие рамки
+- The camera rows come from 12 labelled crops of two truck passes (10 of them ≥ 64 px). Treat them as preliminary.
+- The 731 plates are public Nomeroff plates degraded to look like the gate camera, not plant footage. They were never trained on, but they were used to pick the best epoch and run. This is a validation set, not an untouched test set, so 92.2% may be slightly optimistic.
+- The model is integrated into the recognition service, but the old and new models have not yet been compared on real plant days.
 
-На камере 23 номер почти всегда 30–50 px. При пороге MIN_W 40 вместо 50 run5 принимает ~73% узких проездов (cct-s-v1 — 16%), но риск чужого номера там выше. Решать по сохранённым дням.
+## Training data
 
-## Что осталось
+- ~190K synthetic plates from `tools/gen_synth.py`: perspective, detector-style crops, blur, noise, dirt and snow, 12 fonts.
+- 7,455 real public plates, 4 degraded variants each (29,820 crops, 14% of the mix), made by `tools/real_to_camera.py`.
+- No plant footage or plant plate numbers were used for training, and none are stored in this repository.
 
-- приёмка на отложенных проездах с `fleet.txt` и `offline.py --gt`;
-- дообучение на настоящих вырезках камеры 23 — их ещё нет.
+| run | change | camera ≥ 64 px | character error rate | 731 plates |
+|---|---|---|---|---|
+| base | no fine-tuning | 2/10 | 18.8% | 47.2% |
+| run1 | 100K synthetic, 3 fonts | 7/10 | 6.2% | not measured |
+| run2 | 12 fonts | 8/10 | 4.2% | not measured |
+| run3 | both synthetic sets, lr 1e-4 | 8/10 | 3.1% | 77.1% |
+| run4 | + real plates | 9/10 | 2.1% | 90.3% |
+| run5 | no label smoothing | 9/10 | 2.1% | 92.2% |
+
+Real plates helped most: 77% → 90%, more than all the changes to the synthetic data together.
+
+## Rejecting look-alike plates
+
+The service matches the model's per-position probabilities against a list of about 35 known trucks. A more accurate OCR model alone made one problem worse: a plate that differs from a known one by a single character was almost always accepted, because the penalty is averaged over the whole plate. I added a per-position check.
+
+Measured on 731 simulated passes (public plates, 3 crops each):
+
+| | own plate accepted | one character changed, accepted | closest look-alike accepted |
+|---|---|---|---|
+| cct-s-v1, old rule | 84% | 141 of 731 | 80% |
+| run5, old rule | 100% | 720 of 731 | 100% |
+| **run5, per-position check** | **99.2%** | **1 of 731** | **4.0%** |
+
+The check only works with run5. With the old model it rejects 31% of known trucks.
+
+## Try the generator
+
+```bash
+pip install numpy opencv-python-headless pillow
+python tools/gen_synth.py --out synth --n 200 --sheet 48
+```
+
+This writes crops, `train.csv`, `val.csv` and a preview sheet, `synth/sheet.jpg`. Training and export commands are in `CLAUDE.md`, pinned versions in `requirements-train.txt`, and the task and acceptance criteria in `TASK.md` (all in Russian).
+
+## Next
+
+- Compare the old and new models on stored days from the plant.
+- Fine-tune on real crops from the gate camera, split by vehicle.
